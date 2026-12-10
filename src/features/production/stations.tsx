@@ -1,7 +1,9 @@
 "use client";
 
+import { IconButton, IconLink } from "@/components/ui/icon-action";
 import { useState, type ReactNode } from "react";
-import { Badge, Heading, units } from "@/components/ui";
+import { Badge, FilterBar, Heading, PageHeader, units } from "@/components/ui";
+import { PlantIcon } from "@/components/plant-icon";
 import { OrderDetails } from "@/features/orders/order-details";
 import {
   allOperations,
@@ -28,9 +30,7 @@ type DeliveredOrder = Order & { delivery: Delivery };
 export function KioskToggle() {
   const { kiosk, setKiosk } = usePlant();
   return (
-    <button className="button" onClick={() => setKiosk(!kiosk)}>
-      {kiosk ? "Salir de modo operario" : "Modo operario"}
-    </button>
+    <IconButton icon="screen" label={kiosk ? "Salir de modo operario" : "Modo operario"} onClick={() => setKiosk(!kiosk)} />
   );
 }
 
@@ -198,20 +198,12 @@ function DeliveryCard({ order }: { order: DeliveredOrder }) {
             />
           </label>
           <div className="row">
-            <button
-              className="button small"
+            <IconButton icon="partial" label="Registrar entrega parcial"
               disabled={status !== "online"}
-              onClick={() => void record(false)}
-            >
-              Registrar entrega parcial
-            </button>
-            <button
-              className="button small primary"
+              onClick={() => void record(false)} />
+            <IconButton icon="check" label="Confirmar entrega" className="primary"
               disabled={status !== "online"}
-              onClick={() => void record(true)}
-            >
-              Confirmar entrega
-            </button>
+              onClick={() => void record(true)} />
           </div>
         </div>
       )}
@@ -361,9 +353,7 @@ export function Stations() {
         actions={
           <div className="row">
             <KioskToggle />
-            <button className="button" onClick={() => void fullscreen()}>
-              Pantalla completa
-            </button>
+            <IconButton icon="fullscreen" label="Pantalla completa" onClick={() => void fullscreen()} />
           </div>
         }
       />
@@ -379,31 +369,57 @@ export function Stations() {
 
 export function OperatorView() {
   const context = useStation();
-  const { station, machine, snapshot } = context;
+  const { station, machine, snapshot, status } = context;
+  const [search, setSearch] = useState("");
+  const terms = normalizeSearch(search).split(/\s+/).filter(Boolean);
+  function matches(order: Order) {
+    const text = normalizeSearch(`OC ${order.corr} OV ${order.conv ?? ""} ${order.customer ?? ""} ${order.product}`);
+    return terms.every((term) => text.includes(term));
+  }
   const orders = snapshot?.state.orders ?? [];
   const work = stationQueue(
     orders,
     station,
     machine,
     snapshot?.state.machines,
-  ).filter((task) => taskStatus(task) !== "Completa");
+  ).filter((task) => taskStatus(task) !== "Completa" && matches(task.order));
   const legacy = orders.filter(
     (order) =>
       !order.streams &&
       order.machine &&
       !order.finished &&
       station.keys.includes(machineKey(order.stage || "")) &&
-      (machine === "*" || order.machine === machine),
+      (machine === "*" || order.machine === machine) &&
+      matches(order),
   );
+  const count = work.length + legacy.length;
+  const loading = !snapshot && status === "loading";
   return (
-    <>
-      <Heading
+    <div className="operator-page">
+      <PageHeader
+        eyebrow="Operación"
         title="Vista de operario"
         description="Operaciones disponibles en el área seleccionada."
         actions={<KioskToggle />}
       />
-      <StationControls {...context} />
-      {work.length || legacy.length ? (
+      <FilterBar results={loading
+        ? `Cargando operaciones · ${station.label}`
+        : `${units(count)} ${count === 1 ? "operación" : "operaciones"} · ${station.label}`}>
+        <label className="field operator-search">
+          Buscar operación
+          <span className="operator-search-input">
+            <PlantIcon name="search" />
+            <input
+              type="search"
+              placeholder="OC, OV, cliente o referencia"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </span>
+        </label>
+        <StationControls {...context} />
+      </FilterBar>
+      {count ? (
         <div className="operator-grid">
           {work.map((task) => (
             <WorkCard
@@ -414,14 +430,24 @@ export function OperatorView() {
             />
           ))}
           {legacy.map((order) => (
-            <LegacyWorkCard order={order} key={orderKey(order)} />
+            <LegacyWorkCard order={order} machineFilter={machine} key={orderKey(order)} />
           ))}
         </div>
-      ) : (
-        <p className="panel empty">
-          No hay operaciones disponibles para esta área y máquina.
-        </p>
+      ) : !loading && (
+        <section className="panel operator-empty">
+          <h2>No hay operaciones para estos filtros</h2>
+          <p>{terms.length
+            ? "Prueba con otra OC, OV, cliente o referencia."
+            : "Aún no hay operaciones disponibles para el área y la máquina seleccionadas."}</p>
+          {snapshot?.state.dataSource === "supabase" && !context.kiosk && (
+            <p><IconLink icon="orders" label="Consultar producción registrada" href="/datos-supabase" /></p>
+          )}
+        </section>
       )}
-    </>
+    </div>
   );
+}
+
+function normalizeSearch(value: string) {
+  return value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
 }

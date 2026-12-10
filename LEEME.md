@@ -11,7 +11,7 @@ La aplicación organiza la planeación de planta, las diez rutas de producción,
 - El iniciador comprueba Node.js, levanta el servicio en una ventana aparte, espera su confirmación y abre la aplicación en el navegador. Mantén abierta la ventana del servicio durante el turno. Si ya hay un servicio activo en el puerto 4173, solo abre la app.
 - Usa uno de los archivos `.bat`. El inicio general abre `http://localhost:4173/` y Planeación abre `http://localhost:4173/planeacion`.
 - Para cambiar las ubicaciones, edita `config.local.bat`. Configura una carpeta de respaldo en otro disco si necesitas protección frente a una falla del disco principal.
-- El navegador abre `http://localhost:4173` automáticamente. En una instalación nueva aparecen órdenes DEMO pendientes, una por cada ruta, para revisar los tableros. Al importar la primera fila válida de la planeación real, las órdenes DEMO se quitan automáticamente. La información queda en `planta.json` dentro de la carpeta de datos.
+- El navegador abre `http://localhost:4173` automáticamente. En una instalación local nueva aparecen órdenes DEMO pendientes, una por cada ruta, para revisar los tableros. La información local queda en `planta.json` dentro de la carpeta de datos.
 
 Para inicio manual, define ambas carpetas e inicia la aplicación:
 
@@ -24,17 +24,19 @@ npm run build
 npm start
 ```
 
-## Planeación e importación
+## Planeación
 
-En **Planeación**, selecciona el libro `.xlsx` o un `.csv`, elige la hoja, verifica el mapa de columnas y revisa las filas antes de importar. El botón **Cargar y actualizar órdenes** muestra los pasos de validación, guardado y confirmación del servidor. Selecciona una ruta para ver su secuencia completa en la misma pantalla. El libro original se lee, pero no se modifica ni queda conectado en línea.
+En **Planeación**, busca por número de orden, cliente o referencia, o filtra por estado. La tabla muestra las órdenes de corrugado y convertidora, la ruta, la meta de cajas y la fecha de despacho. Pulsa el icono del ojo para abrir el detalle de la orden.
 
-El cliente y la referencia son la identificación principal de cada orden; debajo se muestran la orden de corrugación y la orden de convertidora vinculadas. Las cantidades de láminas corrugadas, convertidas y la meta de cajas se conservan por separado. Al actualizar una orden se conserva el progreso y el historial; no se reemplaza la ruta de una orden que ya comenzó producción. `Fecha ingreso` es la llegada a planta y `Fecha despacho` es el plazo objetivo. Prioridad y cabida se pueden mapear desde el archivo. Las fechas de Excel y los seriales numéricos se convierten a día/mes/año en las listas y fichas. En cada orden puedes adjuntar un plano o arte PNG, JPG o WEBP de hasta 10 MB; el archivo queda guardado con respaldo y se muestra al abrir la ficha técnica de la orden. Se admiten `.xlsx` y `.csv`; los `.xls` antiguos no están soportados.
+La columna **Ficha técnica** muestra la imagen de la referencia. Las cuentas con permiso para modificar Configuración pueden subirla, reemplazarla o eliminarla desde **Planeación** o **Clientes**. La ficha se guarda en Supabase Storage y se comparte entre las órdenes de la misma referencia. Al reemplazarla o eliminarla, Supabase retira el archivo anterior.
 
-En **Configuración** se pueden revisar y editar rutas y máquinas. Una ruta define el orden del proceso. La programación de máquina es complementaria y no cambia esa secuencia. La asignación se administra en su pantalla separada, no desde el tablero de estaciones.
+En **Administración**, abre **Operarios** para gestionar los códigos y nombres del personal o **Máquinas por proceso** para gestionar los equipos de cada área. Cada catálogo guarda su propio borrador. La asignación de máquinas a las órdenes se administra en **Asignación de máquinas**.
 
 ## Rutas de producción
 
-Cada ruta sigue el orden de la lista:
+En **Operación → Rutas de producción** puedes agregar, editar o eliminar rutas y ordenar sus operaciones. Pulsa **Guardar cambios** para confirmar el catálogo. Las órdenes ya cargadas conservan su secuencia y su historial. Usa el código de planeación para identificar la ruta en el Excel, incluso después de renombrarla o eliminar otra ruta.
+
+Las rutas iniciales siguen el orden de la lista:
 
 1. Corrugador → Convertidora → Guillotina → Impresoras → Laminadoras → Troqueladoras → Despique → Contada → Estresada → Despachos.
 2. Corrugador → Convertidora → Guillotina → Impresoras → Laminadoras → Troqueladoras → Despique → Pegadoras → Contada → Estresada → Despachos.
@@ -51,11 +53,11 @@ Las operaciones repetidas se conservan como pasos separados. Flexográfica tiene
 
 ## Tableros y producción
 
-El **Resumen de planta** presenta el cliente y la referencia, y muestra debajo las órdenes relacionadas. Los indicadores y la actividad se calculan a partir de las órdenes e historiales guardados; las órdenes DEMO se quitan automáticamente al importar la primera fila válida del libro real.
+El **Resumen de planta** presenta el cliente, la referencia y las órdenes relacionadas. Los indicadores y la actividad se calculan a partir de las órdenes e historiales guardados.
 
 El **Tablero de estaciones** tiene una cola por operación. Todas las órdenes pendientes aparecen en cada etapa que les corresponde según su ruta; por ejemplo, una orden de Ruta 1 sin avance aparece pendiente en Corrugadores. Corrugación y convertidora pueden avanzar en paralelo. Las operaciones posteriores solo reciben la cantidad que liberaron sus pasos anteriores y, para el laminado compartido, ambas ramas.
 
-La pantalla de programación de máquinas muestra el equipo previsto por operación. En Configuración administra el catálogo de código y nombre; por ejemplo, el código 04 puede mostrar Hans Mosquera. Los registros conservan ambos valores y muestran el nombre junto al código. En Vista de operario, cada tarea requiere escoger una máquina y pulsar Iniciar antes de registrar cantidad. Después se puede cerrar jornada o liberar una operación. El modo operario oculta las demás secciones y deja Vista de operario y Tablero de estaciones disponibles; es un control de pantalla, no un inicio de sesión ni un permiso de seguridad.
+La pantalla de programación de máquinas muestra el equipo previsto por operación. En **Operarios** se administra el catálogo de códigos y nombres, y los registros muestran el nombre junto al código. En Vista de operario, cada tarea requiere escoger una máquina y pulsar Iniciar antes de registrar cantidad. Después se puede cerrar jornada o liberar una operación. El modo operario oculta las demás secciones y deja Vista de operario y Tablero de estaciones disponibles; es un control de pantalla, no un inicio de sesión ni un permiso de seguridad.
 
 Despacho registra unidades despachadas y averías aparte. La cola **Entregado a cliente** registra la cantidad efectivamente recibida; ese registro no cambia el total despachado ni las averías.
 
@@ -73,4 +75,4 @@ La aplicación intenta mantener una cola en IndexedDB con durabilidad estricta y
 
 La instalación en el computador anfitrión, la apertura del Firewall privado y el acceso entre terminales de la LAN se comprueban físicamente en planta.
 
-La app no está integrada con la base existente, no tiene inicio de sesión ni permisos por usuario, y no conecta servicios externos. Antes del uso diario, define el computador anfitrión, la ubicación de datos y respaldos, y quién tendrá acceso a la red local.
+La app se ejecuta con almacenamiento local por defecto. Si usas la [conexión opcional a Supabase](README.md#conectar-supabase), las nuevas revisiones y los nuevos adjuntos se guardan en PostgreSQL. La [configuración de usuarios y roles](README.md#usuarios-y-roles-en-supabase) habilita el inicio de sesión de planta con Supabase Auth y guarda los permisos en la misma base.

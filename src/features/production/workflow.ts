@@ -58,7 +58,7 @@ export function stationQueue(
           if (
             !op.machine &&
             operatorMachines &&
-            !machineOptions(op.stage, order, operatorMachines).includes(machine)
+            !machineOptions(op.stage, order, operatorMachines, op.flute).includes(machine)
           )
             return [];
         }

@@ -12,6 +12,8 @@ import type { Order, PlantState } from "@/types/plant";
 import { orderKey } from "@/features/orders/order-flow";
 import { PlantClient, type PlantView } from "./plant-client";
 import { readLocal, writeLocal } from "./journal";
+import { useAccess } from "@/features/access/access-context";
+import { usePathname } from "next/navigation";
 
 type Selection = { area: string; machine: string };
 type Context = PlantView & {
@@ -30,7 +32,11 @@ type Context = PlantView & {
 
 const PlantContext = createContext<Context | null>(null);
 
-export function PlantProvider({ children }: { children: ReactNode }) {
+export function PlantProvider({ children, scope }: { children: ReactNode; scope: string }) {
+  const { enabled, session, can } = useAccess();
+  const accountId = session?.id;
+  const pathname = usePathname();
+  const readPlant = can("plant.read");
   const [view, setView] = useState<PlantView>({ status: "loading" });
   const [message, notify] = useState("");
   const [kiosk, updateKiosk] = useState(false);
@@ -40,21 +46,31 @@ export function PlantProvider({ children }: { children: ReactNode }) {
   });
   const client = useRef<PlantClient>(null);
   useEffect(() => {
-    const connection = new PlantClient(setView);
+    if (!readPlant) {
+      setView({ status: "loading" });
+      return;
+    }
+    const connection = new PlantClient(setView, !enabled, accountId, scope);
     client.current = connection;
     updateKiosk(readLocal("mc_operator_kiosk", false));
     updateSelection(
       readLocal("mc_station_selection", { area: "corrugadores", machine: "*" }),
     );
     void connection.start();
-    return () => connection.dispose();
-  }, []);
+    return () => {
+      client.current = null;
+      connection.dispose();
+    };
+  }, [enabled, readPlant, accountId, scope]);
 
   async function save(
     edit: (state: PlantState) => void,
     confirmation = "Guardado y confirmado por el servidor.",
   ) {
     try {
+      const permission = pathname === "/rutas-produccion" ? "routes.write"
+        : pathname === "/operarios" || pathname === "/maquinas-por-proceso" ? "settings.write" : "plant.write";
+      if (!can(permission)) throw new Error("Tu rol solo permite consultar esta sección.");
       notify("");
       const saved = await client.current?.save(edit);
       if (saved) notify(confirmation);

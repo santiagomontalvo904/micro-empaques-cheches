@@ -44,7 +44,7 @@ export function Assignments() {
                 </p>
                 {rows.map(({ op, group, index, lane }) => {
                   const options = new Set(
-                    machineOptions(op.stage || "", order, state.machines),
+                    machineOptions(op.stage || "", order, state.machines, "flute" in op ? op.flute : undefined),
                   );
                   if (op.machine) options.add(op.machine);
                   return (

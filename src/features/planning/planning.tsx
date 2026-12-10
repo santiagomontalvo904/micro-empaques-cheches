@@ -1,249 +1,167 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Badge, Heading, Panel, RouteSteps, units } from "@/components/ui";
-import {
-  OrderDetails,
-  OrderImageUpload,
-} from "@/features/orders/order-details";
-import { orderKey, orderStatus } from "@/features/orders/order-flow";
+import { IconButton } from "@/components/ui/icon-action";
+import { useState } from "react";
+import { PlantIcon } from "@/components/plant-icon";
+import { Badge, FilterBar, Heading, Panel, units, RowNumber, RowNumberHeader } from "@/components/ui";
+import { useAccess } from "@/features/access/access-context";
+import { UploadSheetDialog } from "@/features/clients/catalog-dialogs";
+import { OrderSheetLink, useOrderSheetIndex } from "@/features/clients/order-sheet-link";
+import { displayName, type OrderReference } from "@/features/clients/types";
+import { OrderDetails } from "@/features/orders/order-details";
+import { normalizeOrderSearch, orderKey, orderStatus } from "@/features/orders/order-flow";
+import { formatPlantDate } from "@/features/plant/normalize";
 import { usePlant } from "@/features/plant/plant-context";
-import type { WorkbookPreview } from "@/types/plant";
-import {
-  guessMapping,
-  importFields,
-  importOrders,
-  type Mapping,
-} from "./import-orders";
+import type { Order } from "@/types/plant";
 
-export function Planning() {
-  const { snapshot, status, save } = usePlant();
-  const state = snapshot?.state;
-  const input = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File>();
-  const [preview, setPreview] = useState<WorkbookPreview>();
-  const [mapping, setMapping] = useState<Mapping>({});
-  const [route, setRoute] = useState(0);
-  const [reading, setReading] = useState(false);
-  const [result, setResult] = useState("");
-  const [error, setError] = useState("");
-  const loadedRoute = state?.routes[route] ?? state?.routes[0];
+const pageSize = 25;
 
-  async function load(selectedFile: File, sheet = "") {
-    setReading(true);
-    setResult("");
-    setError("");
-    setPreview(undefined);
-    try {
-      if (!/\.(xlsx|csv)$/i.test(selectedFile.name))
-        throw new Error("Selecciona un archivo .xlsx o .csv.");
-      const response = await fetch("/api/import/preview", {
-        method: "POST",
-        body: selectedFile,
-        headers: {
-          "X-File-Name": encodeURIComponent(selectedFile.name),
-          "X-Sheet-Name": encodeURIComponent(sheet),
-        },
-      });
-      const data = (await response.json()) as WorkbookPreview & {
-        error?: string;
-      };
-      if (!response.ok)
-        throw new Error(data.error || "No se pudo leer el archivo.");
-      setPreview(data);
-      setMapping(guessMapping(data.headers));
-      setResult(`Archivo listo · ${units(data.rows.length)} filas detectadas`);
-    } catch (error) {
-      setError(
-        error instanceof Error ? error.message : "No se pudo leer el archivo.",
-      );
-    } finally {
-      setReading(false);
-    }
-  }
-
-  async function importPreview() {
-    if (!preview) return;
-    let summary = "";
-    const confirmed = await save((next) => {
-      const { added, updated, invalid } = importOrders(
-        next,
-        preview,
-        mapping,
-        route,
-      );
-      summary = `${added} nuevas · ${updated} actualizadas · ${invalid} filas inválidas`;
-    }, "Importación confirmada.");
-    if (confirmed) setResult(summary);
-  }
+function OrderRow({ order, rowNumber, route, writable, editSheet }: {
+  order: Order;
+  rowNumber: number;
+  route?: string;
+  writable: boolean;
+  editSheet: (reference: OrderReference) => void;
+}) {
+  const { index, enabled, ready, error } = useOrderSheetIndex();
+  const reference = order.sourceId ? index[order.sourceId] : undefined;
+  const sheetAction = reference?.hasSheet ? "Reemplazar ficha técnica" : "Subir ficha técnica";
+  const viewOrder = `Ver orden ${order.corr}${order.conv ? ` / ${order.conv}` : ""}`;
 
   return (
-    <>
-      <Heading
-        title="Importar / actualizar órdenes"
-        description="Carga el libro de planeación, revisa la hoja y confirma las columnas."
-        actions={
-          <button
-            className="button"
-            onClick={() =>
-              file ? void load(file, preview?.sheet) : input.current?.click()
-            }
-            disabled={reading || status === "saving"}
-          >
-            Actualizar vista previa
-          </button>
-        }
-      />
-      {state?.lastImportAt && (
-        <p className="muted">
-          Última importación confirmada ·{" "}
-          {new Date(state.lastImportAt).toLocaleString("es-CO")}
-        </p>
-      )}
-      <Panel title="Importar desde el libro de planeación">
+    <tr>
+      <RowNumber value={rowNumber} />
+      <th scope="row" className="production-order-number">
+        OC {order.corr || "—"}
+        {order.conv && <small className="muted">OV {order.conv}</small>}
+        {order.reverseConversion?.orden && <small className="muted">OV reverso {order.reverseConversion.orden}</small>}
+      </th>
+      <td className="production-order-product">
+        <span>{displayName(reference?.name ?? order.product)}</span>
+        <small className="muted">{displayName(order.customer || "Sin cliente")}</small>
+      </td>
+      <td>{order.routeName || route || "—"}</td>
+      <td className="production-quantity">{units(order.qty)}</td>
+      <td className="production-date">{formatPlantDate(order.dispatchDate || order.dueDate) || "—"}</td>
+      <td>{order.priority || "Normal"}</td>
+      <td><Badge>{orderStatus(order)}</Badge></td>
+      <td>
+        {reference?.hasSheet ? (
+          <OrderSheetLink sourceId={order.sourceId} thumbnail editable={writable} />
+        ) : (
+          <span className="muted planning-no-sheet">
+            {reference ? "Sin ficha" : enabled && !ready && !error ? "Consultando…" : "—"}
+          </span>
+        )}
+      </td>
+      <td>
+        <div className="row order-actions">
+          <OrderDetails order={order} actionLabel={viewOrder} />
+          {writable && reference && (
+            <IconButton icon={reference.hasSheet ? "refresh" : "upload"} label={`${sheetAction} de ${reference.name}`}
+              type="button"
+              onClick={() => editSheet(reference)} />
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+export function Planning() {
+  const { snapshot, status } = usePlant();
+  const state = snapshot?.state;
+  const writable = useAccess().can("settings.write");
+  const { index, enabled, error, reload } = useOrderSheetIndex();
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [editor, setEditor] = useState<OrderReference>();
+  const orders = state?.orders ?? [];
+  const statuses = [...new Set(orders.map(orderStatus))].sort((a, b) => a.localeCompare(b, "es"));
+  const term = normalizeOrderSearch(search.trim());
+  const filtered = orders.filter((order) =>
+    (!statusFilter || orderStatus(order) === statusFilter) &&
+    (!term || normalizeOrderSearch([
+      `OC ${order.corr}`, order.conv ? `OV ${order.conv}` : "",
+      order.reverseConversion?.orden ? `OV ${order.reverseConversion.orden}` : "", order.customer, order.product,
+      order.sourceId ? index[order.sourceId]?.name : undefined,
+    ].join(" ")).includes(term)),
+  );
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const start = (currentPage - 1) * pageSize;
+  const visible = filtered.slice(start, start + pageSize);
+
+  return (
+    <div className="planning-page">
+      <Heading title="Planeación" description="Consulta las órdenes, su estado y la ficha técnica de cada referencia." />
+      <FilterBar results={state ? `${units(filtered.length)} de ${units(orders.length)} órdenes` : "Consultando órdenes…"}>
         <label className="field">
-          Archivo Excel o CSV
-          <input
-            ref={input}
-            type="file"
-            accept=".xlsx,.csv"
-            disabled={reading || status === "saving"}
-            onChange={(event) => {
-              const selected = event.target.files?.[0];
-              event.target.value = "";
-              if (selected) {
-                setFile(selected);
-                void load(selected);
-              }
-            }}
-          />
+          Buscar orden, cliente o referencia
+          <span className="planning-search">
+            <PlantIcon name="search" />
+            <input type="search" value={search} placeholder="OC, OV, cliente o referencia"
+              onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+          </span>
         </label>
-        {file && <p className="muted">{file.name}</p>}
-        {reading && <p role="status">Leyendo archivo…</p>}
-        {error && (
-          <p className="import-action-status" data-kind="error" role="alert">
-            {error}
-          </p>
-        )}
-        {result && (
-          <p className="import-action-status" data-kind="ok" role="status">
-            {result}
-          </p>
-        )}
-        {preview && (
-          <>
-            <div className="form-grid">
-              <label className="field">
-                Hoja del libro
-                <select
-                  value={preview.sheet}
-                  disabled={status === "saving"}
-                  onChange={(event) => {
-                    if (file) void load(file, event.target.value);
-                  }}
-                >
-                  {preview.sheets.map((sheet) => (
-                    <option key={sheet}>{sheet}</option>
-                  ))}
-                </select>
-              </label>
-              {importFields.map(([key, label, required]) => (
-                <label className="field" key={key}>
-                  {label}
-                  {required ? " · obligatorio" : ""}
-                  <select
-                    value={mapping[key] ?? -1}
-                    onChange={(event) =>
-                      setMapping({
-                        ...mapping,
-                        [key]: Number(event.target.value),
-                      })
-                    }
-                  >
-                    <option value={-1}>Sin asignar</option>
-                    {preview.headers.map((header, index) => (
-                      <option key={index} value={index}>
-                        {header}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-              <label className="field">
-                Ruta general
-                <select
-                  value={route}
-                  onChange={(event) => setRoute(Number(event.target.value))}
-                >
-                  {state?.routes.map((item, index) => (
-                    <option key={index} value={index}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {loadedRoute && <RouteSteps steps={loadedRoute.steps} />}
-            <p className="muted">
-              Vista previa de {Math.min(preview.rows.length, 6)} de{" "}
-              {units(preview.rows.length)} filas
-            </p>
-            <div className="tablewrap import-preview">
-              <table>
-                <thead>
-                  <tr>
-                    {preview.headers.map((header, index) => (
-                      <th key={index}>{header}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {preview.rows.slice(0, 6).map((row, index) => (
-                    <tr key={index}>
-                      {preview.headers.map((_, col) => (
-                        <td key={col}>{row[col]}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <button
-              className="button primary"
-              disabled={status !== "online" || !loadedRoute}
-              onClick={() => void importPreview()}
-            >
-              Cargar y actualizar órdenes
-            </button>
-          </>
-        )}
-      </Panel>
+        <label className="field">
+          Estado
+          <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}>
+            <option value="">Todos los estados</option>
+            {statuses.map((item) => <option key={item}>{item}</option>)}
+          </select>
+        </label>
+      </FilterBar>
+      {enabled && error && (
+        <div className="banner row" role="alert">
+          {error} <IconButton icon="refresh" label="Reintentar" onClick={reload} />
+        </div>
+      )}
       <Panel title="Órdenes cargadas">
-        {state?.orders.length ? (
-          <div className="order-list">
-            {state.orders.map((order) => (
-              <article className="loaded-order" key={orderKey(order)}>
-                <div>
-                  <OrderDetails order={order} />
-                  <p className="muted">
-                    OC {order.corr}
-                    {order.conv && ` · OV ${order.conv}`} · {order.routeName} ·{" "}
-                    {units(order.qty)} cajas
-                  </p>
-                  <p className="muted">
-                    {order.priority || "Normal"} · Despacho{" "}
-                    {order.dispatchDate || "—"}
-                  </p>
-                </div>
-                <Badge>{orderStatus(order)}</Badge>
-                <OrderImageUpload order={order} />
-              </article>
-            ))}
+        {visible.length ? (
+          <div className="tablewrap production-table-wrap" tabIndex={0} role="region" aria-label="Órdenes cargadas">
+            <table className="production-table planning-orders-table">
+              <thead>
+                <tr>
+                  <RowNumberHeader />
+                  <th scope="col">Orden</th>
+                  <th scope="col">Referencia / cliente</th>
+                  <th scope="col">Ruta</th>
+                  <th scope="col" className="production-quantity">Meta de cajas</th>
+                  <th scope="col">Despacho</th>
+                  <th scope="col">Prioridad</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col">Ficha técnica</th>
+                  <th scope="col">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((order, index) => (
+                  <OrderRow key={order.sourceId ?? orderKey(order)} order={order} rowNumber={start + index + 1} route={state?.routes[order.route]?.name}
+                    writable={writable} editSheet={setEditor} />
+                ))}
+              </tbody>
+            </table>
           </div>
         ) : (
-          <p className="muted">No hay órdenes cargadas.</p>
+          <p className="muted" role="status">
+            {state
+              ? orders.length ? "Ninguna orden coincide con los filtros." : "No hay órdenes cargadas."
+              : status === "loading" ? "Cargando órdenes…" : "No se pudieron consultar las órdenes."}
+          </p>
+        )}
+        {totalPages > 1 && (
+          <div className="row table-pagination">
+            <span className="muted">Página {currentPage} de {totalPages}</span>
+            <div className="row">
+              <IconButton icon="previous" label="Página anterior" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} />
+              <IconButton icon="next" label="Página siguiente" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)} />
+            </div>
+          </div>
         )}
       </Panel>
-    </>
+      {editor && writable && <UploadSheetDialog reference={editor} close={() => setEditor(undefined)} changed={reload} />}
+    </div>
   );
 }

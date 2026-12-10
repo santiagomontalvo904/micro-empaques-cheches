@@ -9,3 +9,5 @@ export const backupDir = path.resolve(
 );
 export const requireSeparateBackup =
   process.env.REQUIRE_SEPARATE_BACKUP === "1";
+export const useSupabaseData = process.env.PLANT_STORAGE === "supabase";
+export const usePostgres = useSupabaseData || process.env.PLANT_STORAGE === "postgres";

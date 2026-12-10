@@ -29,18 +29,18 @@ export function formatPlantDate(value?: Cell) {
 
 export function normalizeState(raw: PlantState): PlantState {
   const state = structuredClone(raw);
-  const { Cierre, Empaque, ...stored } = state.machines;
-  state.machines = { ...defaultMachines, ...stored };
-  state.machines.Contada = stored.Contada || Empaque || defaultMachines.Contada;
-  state.machines["Impresión"] = state.machines["Impresión"].filter(
-    (machine) => !/^Flexográfica/i.test(machine),
-  );
-  state.machines.Pegadoras = (
-    stored.Pegadoras ||
-    Cierre ||
-    defaultMachines.Pegadoras
-  ).filter((machine) => !/^Cierre/i.test(machine));
-  const legacyCatalog = !state.routeCatalogVersion && state.routes.length < 10;
+  if (state.dataSource !== "supabase") {
+    const { Cierre, Empaque, ...stored } = state.machines;
+    state.machines = { ...defaultMachines, ...stored };
+    state.machines.Contada = stored.Contada || Empaque || defaultMachines.Contada;
+    state.machines["Impresión"] = state.machines["Impresión"].filter(
+      (machine) => !/^Flexográfica/i.test(machine),
+    );
+    state.machines.Pegadoras = (
+      stored.Pegadoras || Cierre || defaultMachines.Pegadoras
+    ).filter((machine) => !/^Cierre/i.test(machine));
+  }
+  const legacyCatalog = state.dataSource !== "supabase" && !state.routeCatalogVersion && state.routes.length < 10;
   if (legacyCatalog) state.routes = structuredClone(defaultRoutes);
   state.routeCatalogVersion = 1;
   state.operators ??= [];
@@ -49,6 +49,7 @@ export function normalizeState(raw: PlantState): PlantState {
     for (const key of ["entryDate", "dispatchDate", "dueDate"] as const) {
       if (order[key]) order[key] = formatPlantDate(order[key]);
     }
+    if (order.requiresPlanning) continue;
     if (legacyCatalog && !hasProgress(order)) {
       const index = Math.min(
         state.routes.length - 1,

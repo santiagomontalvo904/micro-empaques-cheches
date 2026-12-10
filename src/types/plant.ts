@@ -1,7 +1,9 @@
 export type Cell = string | number;
-export type Route = { name: string; steps: string[] };
+export type Route = { name: string; steps: string[]; code?: number };
 export type Machines = Record<string, string[]>;
 export type Operator = { code: string; name: string };
+export type Flute = "E" | "B" | "C";
+export type PaperSide = "Anverso" | "Reverso";
 
 export interface ProductionEvent {
   date: string;
@@ -15,6 +17,8 @@ export interface ProductionEvent {
 }
 export interface Operation {
   stage: string;
+  flute?: Flute;
+  side?: PaperSide;
   produced: number;
   passed: number;
   defects?: number;
@@ -24,7 +28,7 @@ export interface Operation {
   startedBy?: string;
   history?: ProductionEvent[];
 }
-type Lane = { qty: number; steps: Operation[]; orderNumber?: string };
+type Lane = { qty: number; steps: Operation[]; orderNumber?: string; side?: PaperSide };
 export type Streams =
   | { kind: "linear"; main: Lane }
   | {
@@ -32,10 +36,12 @@ export type Streams =
       mergeQty: number;
       corr: Lane;
       conv: Lane;
+      reverse?: Lane;
+      boxesPerSheet?: number;
       shared: { steps: Operation[] };
     };
-export type Group = "main" | "corr" | "conv" | "shared";
-export type Task = { group: Group; index: number; op: Operation; lane: string };
+export type Group = "main" | "corr" | "conv" | "reverse" | "shared";
+export type Task = { group: Group; index: number; op: Operation; lane: string; side?: PaperSide };
 export interface Delivery {
   active: boolean;
   dispatchedQty: number;
@@ -53,6 +59,8 @@ export interface Order {
   qty: number;
   corrQty?: number;
   convQty?: number;
+  fluteType?: string;
+  reverseConversion?: Record<string, Cell> & { orden?: Cell; cantidad?: number; total?: number };
   route: number;
   routeName?: string;
   routeSteps?: string[];
@@ -73,6 +81,8 @@ export interface Order {
   operatorCode?: string;
   history?: ProductionEvent[];
   isDemo?: boolean;
+  sourceId?: string;
+  requiresPlanning?: boolean;
   streams?: Streams | null;
   delivery?: Delivery;
   sourceSheet?: string;
@@ -84,12 +94,14 @@ export interface Order {
   technicalImageType?: string;
 }
 export interface PlantState {
+  dataSource?: "supabase";
   orders: Order[];
   routes: Route[];
   machines: Machines;
   operators?: Operator[];
   lastImportAt?: string;
   routeCatalogVersion?: 1;
+  nextRouteCode?: number;
   packingRules?: unknown;
 }
 export interface PlantSnapshot {

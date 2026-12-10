@@ -36,7 +36,16 @@ export class PlantClient {
   private polling = false;
   private version = 0;
 
-  constructor(private readonly publish: (view: PlantView) => void) {}
+  constructor(
+    private readonly publish: (view: PlantView) => void,
+    private readonly persistLocally = true,
+    private readonly accountId?: string,
+    private readonly scope = "",
+  ) {}
+
+  private storageKey(key: string) {
+    return key + this.scope;
+  }
 
   private update(view: PlantView) {
     this.view = view;
@@ -44,10 +53,15 @@ export class PlantClient {
   }
 
   async start() {
-    const cached = readLocal<PlantSnapshot | null>(cacheKey, null);
+    if (!this.persistLocally) {
+      this.timer = setInterval(() => void this.refresh(), 5000);
+      await this.refresh();
+      return;
+    }
+    const cached = readLocal<PlantSnapshot | null>(this.storageKey(cacheKey), null);
     if (cached) this.update({ status: "loading", snapshot: cached });
     try {
-      this.db = await openJournal();
+      this.db = await openJournal(this.scope);
       if (this.disposed) {
         this.db.close();
         return;
@@ -61,7 +75,7 @@ export class PlantClient {
       this.db = undefined;
     }
     if (this.disposed) return;
-    const fallback = readLocal<PendingChange | null>(fallbackKey, null);
+    const fallback = readLocal<PendingChange | null>(this.storageKey(fallbackKey), null);
     if (
       fallback?.state?.orders &&
       fallback.state?.routes &&
@@ -69,7 +83,7 @@ export class PlantClient {
     )
       this.pending.push(fallback);
     this.pending.sort((a, b) => a.storedAt - b.storedAt);
-    const base = readLocal<number | null>(revisionKey, null);
+    const base = readLocal<number | null>(this.storageKey(revisionKey), null);
     if (this.pending[0] && this.pending[0].revision == null && base)
       this.pending[0].revision = base;
     this.timer = setInterval(() => void this.refresh(), 5000);
@@ -84,8 +98,10 @@ export class PlantClient {
 
   private accept(snapshot: PlantSnapshot) {
     const normalized = { ...snapshot, state: normalizeState(snapshot.state) };
-    writeLocal(cacheKey, normalized);
-    writeLocal(revisionKey, normalized.revision);
+    if (this.persistLocally) {
+      writeLocal(this.storageKey(cacheKey), normalized);
+      writeLocal(this.storageKey(revisionKey), normalized.revision);
+    }
     this.update({
       status: this.pending.length ? "saving" : "online",
       snapshot: normalized,
@@ -101,9 +117,10 @@ export class PlantClient {
       }
     }
     this.pending = this.pending.filter((entry) => entry.id !== change.id);
-    if (readLocal<PendingChange | null>(fallbackKey, null)?.id === change.id)
-      writeLocal(fallbackKey, null);
-    if (!this.pending.length) {
+    if (!this.persistLocally) return;
+    if (readLocal<PendingChange | null>(this.storageKey(fallbackKey), null)?.id === change.id)
+      writeLocal(this.storageKey(fallbackKey), null);
+    if (!this.scope && !this.pending.length) {
       writeLocal("mc_sync_conflict", null);
       writeLocal("mc_pending_sync", null);
       writeLocal("mc_pending_releases", null);
@@ -129,6 +146,7 @@ export class PlantClient {
           "Content-Type": "application/json",
           "If-Match": String(current.revision),
           "X-Request-Id": change.id,
+          ...(this.accountId && { "X-Plant-Account": this.accountId }),
         },
         body: JSON.stringify(change.state),
         signal: AbortSignal.timeout(20000),
@@ -199,7 +217,7 @@ export class PlantClient {
       }
       if (next && next.revision == null)
         next.revision =
-          readLocal<number | null>(revisionKey, null) ?? snapshot.revision;
+          (this.persistLocally ? readLocal<number | null>(this.storageKey(revisionKey), null) : null) ?? snapshot.revision;
       if (
         this.view.snapshot?.revision !== snapshot.revision ||
         this.view.status !== "online" ||
@@ -242,7 +260,7 @@ export class PlantClient {
       if (this.db) {
         await writeChange(this.db, record);
         durable = true;
-        writeLocal(fallbackKey, record);
+        writeLocal(this.storageKey(fallbackKey), record);
       }
       this.pending.push(record);
       const saved = await this.flush();

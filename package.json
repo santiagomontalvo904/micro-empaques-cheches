@@ -13,14 +13,21 @@
     "node": ">=20.9.0"
   },
   "dependencies": {
+    "@supabase/auth-js": "^2.109.0",
+    "@supabase/supabase-js": "^2.109.0",
     "next": "16.4.6",
+    "pg": "^8.23.1",
     "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "react-dom": "19.2.7",
+    "server-only": "^0.0.1",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^20.19.28",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
+    "@types/ws": "^8.18.2",
     "typescript": "^5.9.3"
   }
 }

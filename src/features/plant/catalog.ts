@@ -1,7 +1,12 @@
-import type { Machines } from "@/types/plant";
+import type { Machines, Route } from "@/types/plant";
 import demo from "../../../demo-data.json";
 
 export const defaultRoutes = demo.routes;
+
+export function routeCode(route: Route, index: number) {
+  return route.code ?? index + 1;
+}
+
 export const defaultMachines: Machines = {
   Corrugador: ["Corrugador 1 · solo micro", "Corrugador 2 · micro / B / C"],
   Laminado: [
@@ -47,6 +52,7 @@ export const stations: Station[] = [
   { id: "guillotina", label: "Guillotina", keys: ["Guillotina"] },
   { id: "impresion", label: "Impresoras", keys: ["Impresión"] },
   { id: "flexografica", label: "Flexográfica", keys: ["Flexográfica"] },
+  { id: "plastificado", label: "Plastificadora", keys: ["Plastificado"] },
   { id: "laminadoras", label: "Laminadoras", keys: ["Laminado"] },
   { id: "cuchillos", label: "Cuchillos / score", keys: ["Cuchillos / score"] },
   { id: "troqueladoras", label: "Troqueladoras", keys: ["Troquelado"] },

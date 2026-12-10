@@ -38,9 +38,9 @@ export function createMutationId() {
   ].join("-");
 }
 
-export function openJournal(): Promise<IDBDatabase> {
+export function openJournal(scope = ""): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("micro-empaques-journal", 1);
+    const request = indexedDB.open("micro-empaques-journal" + scope, 1);
     request.onupgradeneeded = () =>
       request.result.createObjectStore("pending", { keyPath: "id" });
     request.onsuccess = () => resolve(request.result);

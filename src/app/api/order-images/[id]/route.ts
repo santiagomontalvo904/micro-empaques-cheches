@@ -1,5 +1,6 @@
 import { failure, json, readBody } from "@/server/http";
 import { loadImage, saveImage, imageExtensions } from "@/server/order-images";
+import { guardPlant, requireSameSite } from "@/server/access";
 
 type Context = { params: Promise<{ id: string }> };
 const validId = /^[0-9a-f-]{36}$/i;
@@ -9,6 +10,7 @@ export async function GET(_request: Request, context: Context) {
   if (!validId.test(id))
     return json({ error: "No se encontró el adjunto." }, 404);
   try {
+    await guardPlant("plant.read");
     const image = await loadImage(id.toLowerCase());
     if (!image) return json({ error: "No se encontró el adjunto." }, 404);
     return new Response(new Uint8Array(image.bytes), {
@@ -34,6 +36,8 @@ export async function PUT(request: Request, context: Context) {
   if (!extension)
     return json({ error: "Usa una imagen PNG, JPG o WEBP." }, 415);
   try {
+    requireSameSite(request);
+    await guardPlant("plant.write");
     const bytes = await readBody(request, 10 * 1024 * 1024);
     if (!bytes.length) return json({ error: "El archivo está vacío." }, 400);
     let name: string;

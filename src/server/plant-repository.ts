@@ -1,10 +1,21 @@
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
 import { replaceFile } from "./durable-file";
 import seed from "../../demo-data.json";
 import type { PlantSnapshot, PlantState } from "@/types/plant";
-import { backupDir, dataDir, dataFile, requireSeparateBackup } from "./config";
+import {
+  backupDir,
+  dataDir,
+  dataFile,
+  requireSeparateBackup,
+  usePostgres,
+  useSupabaseData,
+} from "./config";
+import { lockPlant, plantDatabase, plantTransaction } from "./postgres";
+import { readSupabasePlant, saveSupabaseRouteSteps } from "./supabase-plant";
+import { RequestError } from "./http";
 
 type Envelope = PlantSnapshot & { savedAt?: string };
 
@@ -124,20 +135,108 @@ const key = JSON.stringify([dataDir, backupDir, requireSeparateBackup]);
 const store = stores.get(key) ?? { writes: Promise.resolve() };
 stores.set(key, store);
 
-export function getSnapshot() {
+function getFileSnapshot() {
   return (store.snapshot ??= initialize().catch((error) => {
     delete store.snapshot;
     throw error;
   }));
 }
 
-export function commit(next: PlantState, expected: number, mutationId: string) {
+async function readLatestRevision(database: Pool | PoolClient) {
+  const { rows } = await database.query<{ snapshot: PlantSnapshot }>(
+    "SELECT snapshot FROM micro_empaques.plant_revisions ORDER BY revision DESC LIMIT 1",
+  );
+  return rows[0]?.snapshot;
+}
+
+async function insertRevision(client: PoolClient, snapshot: PlantSnapshot) {
+  await client.query(
+    "INSERT INTO micro_empaques.plant_revisions (revision, snapshot) VALUES ($1, $2)",
+    [snapshot.revision, snapshot],
+  );
+  return snapshot;
+}
+
+async function readOrImportRevision(client: PoolClient) {
+  const current = await readLatestRevision(client);
+  if (current && (!useSupabaseData || current.state.dataSource === "supabase")) return current;
+
+  if (useSupabaseData) {
+    if (current?.state.orders.some((order) => !order.isDemo))
+      throw new Error("La revisión PostgreSQL contiene órdenes operativas de otra fuente.");
+    return insertRevision(client, {
+      revision: (current?.revision ?? 0) + 1,
+      state: await readSupabasePlant(client),
+      lastBackupAt: new Date().toISOString(),
+      lastBackupFile: null,
+      committedMutationIds: [],
+    });
+  }
+
+  const local = await getFileSnapshot();
+  return insertRevision(client, {
+    ...local,
+    lastBackupAt: new Date().toISOString(),
+    lastBackupFile: null,
+  });
+}
+
+export async function getSnapshot() {
+  if (!usePostgres) return getFileSnapshot();
+  const current = await readLatestRevision(await plantDatabase());
+  if (current && (!useSupabaseData || current.state.dataSource === "supabase")) return current;
+  return plantTransaction(async (client) => {
+    await lockPlant(client);
+    return readOrImportRevision(client);
+  });
+}
+
+function compareRevision(
+  current: PlantSnapshot,
+  expected: number,
+  mutationId: string,
+) {
+  if (current.committedMutationIds.includes(mutationId))
+    return { kind: "duplicate", snapshot: current } as const;
+  if (current.revision !== expected)
+    return { kind: "conflict", snapshot: current } as const;
+}
+
+export function commit(
+  next: PlantState,
+  expected: number,
+  mutationId: string,
+  authorize?: (current: PlantState, next: PlantState) => void,
+) {
+  if (usePostgres)
+    return plantTransaction(async (client) => {
+      await lockPlant(client);
+      const current = await readOrImportRevision(client);
+      const previous = compareRevision(current, expected, mutationId);
+      if (previous) return previous;
+      if (useSupabaseData && (next.dataSource !== "supabase" || next.orders.some((order) => order?.isDemo)))
+        throw new RequestError("Cambió la fuente de datos. Recarga la aplicación antes de guardar.", 409);
+      authorize?.(current.state, next);
+      if (useSupabaseData)
+        await saveSupabaseRouteSteps(client, current.state.routes, next.routes);
+      const snapshot = await insertRevision(client, {
+        revision: current.revision + 1,
+        state: next,
+        lastBackupAt: new Date().toISOString(),
+        lastBackupFile: null,
+        committedMutationIds: [
+          ...current.committedMutationIds,
+          mutationId,
+        ].slice(-200),
+      });
+      return { kind: "saved", snapshot } as const;
+    });
+
   const operation = store.writes.then(async () => {
-    const current = await getSnapshot();
-    if (current.committedMutationIds.includes(mutationId))
-      return { kind: "duplicate", snapshot: current } as const;
-    if (current.revision !== expected)
-      return { kind: "conflict", snapshot: current } as const;
+    const current = await getFileSnapshot();
+    const previous = compareRevision(current, expected, mutationId);
+    if (previous) return previous;
+    authorize?.(current.state, next);
     const ids = [...current.committedMutationIds, mutationId].slice(-200);
     const snapshot = await save(next, current.revision + 1, ids);
     store.snapshot = Promise.resolve(snapshot);

@@ -1,10 +1,11 @@
 import type { Cell, Order, PlantState, WorkbookPreview } from "@/types/plant";
 import {
-  createStreams,
+  configureOrderRoute,
   hasProgress,
   orderKey,
 } from "@/features/orders/order-flow";
 import { formatPlantDate } from "@/features/plant/normalize";
+import { routeCode } from "@/features/plant/catalog";
 
 export const importFields = [
   [
@@ -80,6 +81,9 @@ export function importOrders(
   const result = { added: 0, updated: 0, invalid: 0 };
   const current = state.orders.filter((order) => !order.isDemo);
   const indexed = new Map(current.map((order) => [orderKey(order), order]));
+  const routeIndexes = new Map(
+    state.routes.map((route, index) => [routeCode(route, index), index]),
+  );
   const added: Order[] = [];
   for (const row of preview.rows) {
     const read = (key: Field) => row[mapping[key] ?? -1];
@@ -111,8 +115,10 @@ export function importOrders(
     const code =
       routeCell.match(/(?:ruta|route)\s*([1-9]\d*)/i)?.[1] ??
       routeCell.match(/^([1-9]\d*)(?:\.0+)?$/)?.[1];
-    const index = Number(code) - 1;
-    const route = state.routes[index]?.steps.length ? index : fallbackRoute;
+    const index = routeIndexes.get(Number(code));
+    const route = index !== undefined && state.routes[index].steps.length
+      ? index
+      : fallbackRoute;
     const details = {
       corr,
       conv,
@@ -137,9 +143,10 @@ export function importOrders(
       const replaceRoute =
         Boolean(routeCell) &&
         route !== previous.route &&
+        !previous.requiresPlanning &&
         !hasProgress(previous);
       Object.assign(previous, details);
-      if (replaceRoute) configureRoute(previous, route);
+      if (replaceRoute) configureOrderRoute(previous, state.routes[route], route);
       if (previous.streams?.kind === "parallel") {
         previous.streams.corr.qty = corrQty;
         previous.streams.conv.qty = convQty || qty;
@@ -156,7 +163,7 @@ export function importOrders(
         status: "Pendiente",
         history: [],
       };
-      configureRoute(order, route);
+      configureOrderRoute(order, state.routes[route], route);
       indexed.set(key, order);
       added.push(order);
       result.added++;
@@ -169,16 +176,4 @@ export function importOrders(
   state.orders = [...added.reverse(), ...current];
   state.lastImportAt = new Date().toISOString();
   return result;
-
-  function configureRoute(order: Order, index: number) {
-    const route = state.routes[index];
-    Object.assign(order, {
-      route: index,
-      routeName: route.name,
-      routeSteps: [...route.steps],
-      stage: route.steps[0],
-      machine: "",
-      streams: createStreams(order, route.steps),
-    });
-  }
 }

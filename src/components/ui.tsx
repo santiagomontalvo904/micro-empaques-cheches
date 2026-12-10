@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+export { Chip, FilterBar, PageHeader, StatCell, StatusBadge, type StatusTone } from "./ui/production";
 
 export function Heading({
   title,
@@ -40,7 +41,7 @@ export function Panel({
 export function Badge({ children }: { children: string }) {
   const color = /parcial|espera/i.test(children)
     ? "amber"
-    : /pendiente/i.test(children)
+    : /pendiente|por revisar|sin ruta/i.test(children)
       ? "gray"
       : /proceso|avanzar/i.test(children)
         ? "blue"
@@ -62,3 +63,11 @@ export function RouteSteps({ steps }: { steps: string[] }) {
 
 export const units = (value: number) =>
   Number(value || 0).toLocaleString("es-CO");
+
+export function RowNumberHeader() {
+  return <th scope="col" className="table-row-number" aria-label="Número de fila">#</th>;
+}
+
+export function RowNumber({ value }: { value: number }) {
+  return <td className="table-row-number">{units(value)}</td>;
+}

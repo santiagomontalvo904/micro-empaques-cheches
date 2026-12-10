@@ -1,8 +1,11 @@
 import { failure, json, readBody } from "@/server/http";
 import { workbookPreview } from "@/server/workbook";
+import { guardPlant, requireSameSite } from "@/server/access";
 
 export async function POST(request: Request) {
   try {
+    requireSameSite(request);
+    await guardPlant("plant.write");
     const filename = decodeURIComponent(
       request.headers.get("x-file-name") || "ordenes.xlsx",
     ).replace(/[\\/\0]/g, "_");
